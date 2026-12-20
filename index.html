@@ -1,22 +1,36 @@
-<!doctype html>
-<html lang="en">
+<!doctype html><html lang="en">
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; form-action 'none'">
 <title>Orbit</title>
 <link rel="stylesheet" href="style.css">
 <header>
-  <i></i>
-  <button id="back" title="Back" disabled>←</button>
-  <button id="forward" title="Forward" disabled>→</button>
-  <button id="reload" title="Reload">↻</button>
-  <form><input id="address" aria-label="Address" placeholder="Search or enter address" spellcheck="false"></form>
-  <div title="Sum of process working sets. Shared memory can count more than once.">Orbit RAM<b id="orbit">…</b></div>
-  <div title="Physical RAM minus free memory, including caches">System RAM<b id="system">…</b></div>
-  <progress id="meter" aria-label="System memory used" max="1"></progress>
-</header>
+<nav><i></i><section id="tabs"></section><button id="new" title="New tab (Ctrl/⌘ T)">+</button></nav>
+<section class="bar">
+<button id="back" title="Back">←</button><button id="forward" title="Forward">→</button>
+<button id="reload" title="Reload">↻</button>
+<form><input id="address" aria-label="Address" placeholder="Search or enter address" spellcheck="false"></form>
+<button id="panel" title="Toggle performance panel">⌁ <span id="summary"></span></button>
+</section></header>
 <main>
-  <h1><i></i>Orbit</h1>
-  <form><input autofocus aria-label="Search" placeholder="Search DuckDuckGo or enter a URL"><button title="Go">→</button></form>
-  <p id="error" role="alert"></p>
+<h1><i></i>Orbit</h1>
+<form><input aria-label="Search" placeholder="Search DuckDuckGo or enter a URL"><button title="Go">→</button></form>
+<p id="error" role="alert"></p>
 </main>
-</html>
+<aside>
+<h2>Performance <small>● LIVE</small></h2>
+<div>Orbit RAM <b id="orbit"></b></div>
+<canvas id="ramGraph" width="484" height="132" aria-label="Orbit RAM history"></canvas>
+<div>CPU usage <b id="cpu"></b></div>
+<canvas id="cpuGraph" width="484" height="132" aria-label="Orbit CPU history"></canvas>
+<footer>60 seconds ago <span>Now</span></footer>
+<div>System RAM <strong id="system"></strong></div>
+<progress id="meter" aria-label="System RAM used" max="1"></progress>
+<hr>
+<h3>Memory saver</h3>
+<label>Sleep inactive tabs <select id="delay" aria-label="Sleep inactive tabs">
+<option value="0">Never</option><option value="1">After 1 min</option><option value="5">After 5 min</option><option value="10" selected>After 10 min</option><option value="30">After 30 min</option>
+</select></label>
+<label><input id="protect" type="checkbox"> Keep this tab awake</label>
+<p id="status"></p>
+<p>Sleeping pages reload when opened. Keep tabs with unsaved work awake.</p>
+</aside></html>

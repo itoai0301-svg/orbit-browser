@@ -22,3 +22,9 @@ function memory(metrics, total, free) {
   return { orbit, used: (total - free) / 2**30, total: total / 2**30 }
 }
 module.exports = { destination, safeURL, memory }
+
+function canSleep(t, now, delay) {
+  return Boolean(delay && !t.active && t.url && !t.protected && !t.busy &&
+    !t.dirty && !t.error && now - t.idleSince >= delay)
+}
+module.exports.canSleep = canSleep
