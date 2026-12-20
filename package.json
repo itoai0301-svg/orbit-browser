@@ -1,17 +1,22 @@
 {
   "name": "orbit-browser",
-  "version": "0.6.0",
-  "description": "",
+  "version": "1.0.0",
+  "description": "Chromium browser with spatial workspaces and memory controls",
   "main": "index.js",
   "scripts": {
     "test": "node --test",
-    "start": "electron ."
+    "start": "electron .",
+    "dist": "electron-builder --publish never"
   },
   "keywords": [],
-  "author": "",
+  "author": "Orbit",
   "license": "UNLICENSED",
   "type": "commonjs",
   "devDependencies": {
-    "electron": "^45.8.2"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

@@ -1,0 +1,28 @@
+appId: com.itoai0301.orbit
+productName: Orbit
+icon: icon.png
+files:
+  - index.js
+  - core.js
+  - profile.js
+  - preload.js
+  - guard.js
+  - index.html
+  - style.css
+  - icon.png
+  - LICENSE
+linux:
+  category: Network
+  target: [AppImage, deb]
+  maintainer: Orbit <itoai0301-svg@users.noreply.github.com>
+win:
+  target: nsis
+mac:
+  target: [dmg, zip]
+  category: public.app-category.productivity
+publish:
+  provider: github
+  owner: itoai0301-svg
+  repo: orbit-browser
+deb:
+  compression: gz

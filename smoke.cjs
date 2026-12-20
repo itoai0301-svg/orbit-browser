@@ -1,5 +1,6 @@
 process.on('unhandledRejection', error => { console.error(error); app.exit(1) })
 const {app} = require('electron')
+app.setPath('userData',require('node:fs').mkdtempSync('/tmp/orbit-smoke-'))
 const assert = require('node:assert/strict')
 const wait = require('node:timers/promises').setTimeout
 const server = require('node:http').createServer((req,res)=>{

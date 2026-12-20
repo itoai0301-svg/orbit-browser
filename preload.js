@@ -104,7 +104,50 @@ window.addEventListener('DOMContentLoaded', () => {
   })
 
   let state, telemetry, currentBoard
-  const boards = new Map()
+  const boards = new Map(JSON.parse(localStorage.getItem('layouts')||'[]'))
+  for (const b of boards.values()) b.positions = new Map(b.positions)
+  function persist() {
+    if (!state || state.privateMode) return
+    const valid = new Set(state.tabs.map(t=>t.id))
+    for (const [id,b] of boards) {
+      if (!state.spaces.some(([key])=>key===id)) boards.delete(id)
+      for (const key of b.positions.keys()) if (!valid.has(key)) b.positions.delete(key)
+    }
+    localStorage.setItem('layouts',JSON.stringify([...boards],(_,v)=>v instanceof Map?[...v]:v))
+  }
+  window.addEventListener('pagehide',persist)
+  let section = 'bookmarks'
+  get('bookmark').onclick = ()=>send('bookmark')
+  get('private').onclick = ()=>send(state.privateMode?'normal':'private')
+  get('shield').onchange = ()=>send('protection')
+  get('clearHistory').onclick = ()=>send('clearHistory')
+  for (const id of ['bookmarks','history','downloads']) get(id).onclick = ()=>{
+    section=id
+    library(state)
+  }
+  function library(s) {
+    const list = get('items')
+    list.replaceChildren()
+    get('shield').checked=s.protection
+    get('clearHistory').hidden = section!=='history'
+    for (const id of ['bookmarks','history','downloads']) get(id).disabled = section===id
+    if (!s.library[section].length) list.append(element('p','No '+section+' yet.'))
+    for (const item of s.library[section]) {
+      const row=element('section','')
+      if (section==='downloads') {
+        row.append(element('span',item.name),element('b',item.status))
+        row.dataset.time=item.time
+        if (!['completed','cancelled','interrupted'].includes(item.status)) row.append(button('Cancel',()=>send('cancel',item.time)))
+      } else {
+        const open = button(item.title||item.url,()=>send('go',item.url))
+        open.title=item.url
+        row.append(open)
+        if (section==='bookmarks') row.append(button('Remove',()=>send('bookmark',item.url)))
+        else row.append(element('span',new Date(item.time).toLocaleString()))
+      }
+      list.append(row)
+    }
+  }
   const element = (tag,text) => {
     const node = document.createElement(tag)
     node.textContent = text
@@ -115,7 +158,7 @@ window.addEventListener('DOMContentLoaded', () => {
     b.onclick = fn
     return b
   }
-  for (const mode of ['board','tasks','dismiss']) get(mode).onclick = () => send('show',mode)
+  for (const mode of ['board','tasks','library','dismiss']) get(mode).onclick = () => send('show',mode)
   window.addEventListener('keydown',e=>{
     if (e.key === 'Escape' && state.overlay) send('show','')
   })
@@ -132,6 +175,12 @@ window.addEventListener('DOMContentLoaded', () => {
 
   function refreshMetrics() {
     if (!state || !telemetry) return
+    get('privacy').textContent = telemetry.blockedCount+' tracker requests blocked · '+(state.privateMode?'Private session. Saved downloads remain on disk.':'Normal session')
+    get('updates').textContent = state.privateMode?'':('Orbit 1.0 · '+telemetry.updateStatus)
+    for (const item of telemetry.transfers) {
+      const label = get('items').querySelector('[data-time="'+item.time+'"] b')
+      if (label) label.textContent=item.status
+    }
     const {budget} = state
     get('pressure').textContent = budget ?
       (telemetry.orbit > budget ? 'Over budget · checking idle tabs' : 'Within budget') :
@@ -166,6 +215,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const {x,y,z} = currentBoard
     get('world').style.transform = 'translate('+x+'px,'+y+'px) scale('+z+')'
     get('zoom').textContent = Math.round(z*100)+'%'
+    persist()
     get('canvas').style.backgroundPosition = x+'px '+y+'px'
   }
   function zoom(step) {
@@ -193,7 +243,7 @@ window.addEventListener('DOMContentLoaded', () => {
         pos.y = y+(move.clientY-e.clientY)/scale
         paint()
       }
-      node.onlostpointercapture = () => { node.onpointermove = null }
+      node.onlostpointercapture = () => { node.onpointermove = null; persist() }
     }
   }
   function card(pos,...children) {
@@ -225,7 +275,7 @@ window.addEventListener('DOMContentLoaded', () => {
     for (const note of b.notes) {
       const input = element('textarea',note.text)
       input.placeholder = 'Write a note…'
-      input.oninput = () => { note.text = input.value }
+      input.oninput = () => { note.text = input.value; persist() }
       card(note,element('small','NOTE'),button('×',()=>{b.notes.splice(b.notes.indexOf(note),1);draw()}),input)
     }
     transform()
@@ -233,13 +283,23 @@ window.addEventListener('DOMContentLoaded', () => {
   function renderTools(s) {
     const old = state
     state = s
+    document.body.classList.toggle('private',s.privateMode)
+    document.title = s.privateMode?'Orbit · Private':'Orbit'
+    get('private').textContent=s.privateMode?'Private · Exit':'Private'
+    get('bookmark').disabled=!s.url
+    get('bookmark').textContent=s.bookmarked?'★':'☆'
     get('overlay').hidden = !s.overlay
     if (document.activeElement !== get('budget')) get('budget').value = s.budget || ''
     if (!s.overlay) return
     const board = s.overlay === 'board'
     get('heading').textContent = board?'Workspaces':'Task manager'
     get('workspace').hidden = !board
-    get('manager').hidden = board
+    get('manager').hidden = s.overlay !== 'tasks'
+    get('collection').hidden = !s.library
+    if (s.library) {
+      get('heading').textContent='Library'
+      return library(s)
+    }
     if (!board) return tasks(s)
     for (const id of ['spaces','move']) {
       const select = get(id)

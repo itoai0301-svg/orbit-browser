@@ -4,12 +4,12 @@
 <title>Orbit</title>
 <link rel="stylesheet" href="style.css">
 <header>
-<nav><i></i><button id="board" class="tool">Workspaces</button><section id="tabs"></section><button id="new" title="New tab (Ctrl/⌘ T)">+</button></nav>
+<nav><i></i><button id="board" class="tool">Workspaces</button><button id="library" class="tool">Library</button><button id="private" class="tool">Private</button><section id="tabs"></section><button id="new" title="New tab (Ctrl/⌘ T)">+</button></nav>
 <section class="bar">
 <button id="back" title="Back">←</button><button id="forward" title="Forward">→</button>
 <button id="reload" title="Reload">↻</button>
 <form><input id="address" aria-label="Address" placeholder="Search or enter address" spellcheck="false"></form>
-<button id="panel" title="Toggle performance panel">⌁ <span id="summary"></span></button>
+<button id="bookmark" title="Bookmark page">☆</button><button id="panel" title="Toggle performance panel">⌁ <span id="summary"></span></button>
 </section></header>
 <main>
 <h1><i></i>Orbit</h1>
@@ -49,7 +49,14 @@
 <button id="note">+ Note</button>
 </section>
 <section id="canvas"><section id="world"></section></section>
-<footer>Drag the background to pan · Drag cards to arrange · Open a card to browse · Session only</footer>
+<footer>Drag the background to pan · Drag cards to arrange · Open a card to browse · Saved locally unless private</footer>
 </section>
+<section id="collection" hidden>
+<section class="controls">
+<button id="bookmarks">Bookmarks</button><button id="history">History</button><button id="downloads">Downloads</button>
+<button id="clearHistory">Clear history</button></section>
+<p id="privacy"></p>
+<label><input type="checkbox" id="shield"> Block known tracker domains</label>
+<p id="updates"></p><section id="items"></section></section>
 <section id="manager"><p id="savings"></p><section id="rows"></section></section>
 </section></html>

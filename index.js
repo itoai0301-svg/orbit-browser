@@ -1,22 +1,59 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, session } = require('electron')
+const { app, BrowserWindow, WebContentsView, session } = require('electron')
 const path = require('node:path')
 const os = require('node:os')
 const { destination, safeURL, memory, canSleep, pressureTarget } = require('./core')
 
 app.enableSandbox()
-app.whenReady().then(async () => {
+const {profile,blocked} = require('./profile')
+let serialWindow = 0
+let normal
+app.whenReady().then(()=>launch(false))
+app.on('window-all-closed',()=>app.quit())
+
+async function launch(privateMode) {
+  const id = ++serialWindow
+  const {data,save,visit} = profile(privateMode ? null : path.join(app.getPath('userData'),'orbit.json'))
+  let blockedCount = 0, updateStatus = 'Automatic updates require an installed build'
+  const transfers = new Map()
+  let flushTimer
+  function flush() {
+    clearTimeout(flushTimer)
+    try { save() } catch { updateStatus = 'Could not save profile. Check disk space.' }
+  }
   const win = new BrowserWindow({
-    width: 1280, height: 820, minWidth: 850, minHeight: 600,
+    icon:path.join(__dirname,'icon.png'), width: 1280, height: 820, minWidth: 850, minHeight: 600,
     autoHideMenuBar: true, backgroundColor: '#10131a',
-    webPreferences: { preload: path.join(__dirname, 'preload.js') }
+    webPreferences: { partition: privateMode ? 'private-ui-'+id : 'persist:orbit-ui', preload: path.join(__dirname, 'preload.js') }
   })
   const shell = win.webContents
   shell.on('will-navigate', e => e.preventDefault())
   shell.setWindowOpenHandler(() => ({ action: 'deny' }))
-  const web = session.fromPartition('persist:web')
+  if (!privateMode) normal = win
+  const web = session.fromPartition(privateMode ? 'private-web-'+id : 'persist:web')
+  web.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']},(req,done)=>{
+    const cancel = data.protection && blocked(req.url,req.resourceType)
+    if (cancel) blockedCount++
+    done({cancel})
+  })
   web.setPermissionRequestHandler((wc, permission, reply) => reply(false))
   web.setPermissionCheckHandler(() => false)
-  web.on('will-download', e => e.preventDefault())
+  web.on('will-download', (e,item) => {
+    item.setSaveDialogOptions({title:'Save download'})
+    const entry = {name:item.getFilename(),time:Date.now(),status:'Starting'}
+    data.downloads.unshift(entry)
+    data.downloads = data.downloads.slice(0,100)
+    transfers.set(entry.time,item)
+    item.on('updated',(_,state)=>{
+      entry.status = state === 'interrupted' ? 'Interrupted' :
+        Math.round(item.getReceivedBytes()/1024)+' KiB'
+    })
+    item.once('done',(_,state)=>{
+      entry.status = state
+      transfers.delete(entry.time)
+      update()
+    })
+    update()
+  })
 
   const tabs = []
   let active, serial = 0, panel = true
@@ -39,7 +76,12 @@ app.whenReady().then(async () => {
   function update() {
     if (!active || win.isDestroyed()) return
     const h = active.view?.webContents.navigationHistory
+    data.session = {tabs:tabs.map(({space,id,title,url,protected:pin})=>({space,id,title,url:safeURL(url)||'',protected:pin})),
+      spaces:[...spaces],serial,nextSpace,active:active.id,minutes,budget,panel}
+    if (!privateMode && !flushTimer) flushTimer = setTimeout(()=>{flushTimer=null;flush()},350)
     shell.send('state', {
+      privateMode, protection:data.protection, bookmarked:data.bookmarks.some(b=>b.url===active.url),
+      library:overlay==='library' ? {bookmarks:data.bookmarks,history:data.history,downloads:data.downloads} : null,
       space, spaces:[...spaces], overlay, budget,
       tabs: tabs.map(({id,title,url,history,protected: pinned,dirty,space,saved}) =>
         ({id,title,url,sleeping:!!history,pinned,dirty,space,saved})),
@@ -84,11 +126,12 @@ app.whenReady().then(async () => {
       t.error = ''
       t.url = wc.getURL()
       t.title = new URL(t.url).hostname
+      visit(t.url)
       view.setVisible(active === t && !overlay)
       update()
     })
     wc.on('did-navigate-in-page', (_,url,main) => {
-      if (main) { t.url = url; update() }
+      if (main) { t.url = url; visit(url); update() }
     })
     wc.on('page-title-updated', (_,title) => { t.title = title.slice(0,150); update() })
     function fail(message) {
@@ -154,7 +197,23 @@ app.whenReady().then(async () => {
     const h = wc?.navigationHistory
     if (overlay && ['go','back','forward','reload'].includes(action)) show('')
     switch (action) {
-      case 'show': return show(['board','tasks'].includes(value) && overlay !== value ? value : '')
+      case 'private': return launch(true)
+      case 'normal':
+        if (normal && !normal.isDestroyed()) normal.focus()
+        else launch(false)
+        return win.close()
+      case 'protection': data.protection = !data.protection; break
+      case 'bookmark': {
+        const url = value || active.url
+        if (!safeURL(url)) return
+        const index = data.bookmarks.findIndex(b=>b.url===url)
+        if (index>=0) data.bookmarks.splice(index,1)
+        else data.bookmarks.unshift({title:active.title,url})
+        break
+      }
+      case 'clearHistory': data.history=[]; break
+      case 'cancel': transfers.get(value)?.cancel(); break
+      case 'show': return show(['board','tasks','library'].includes(value) && overlay !== value ? value : '')
       case 'budget':
         if (Number.isInteger(value) && (value === 0 || (value >= 256 && value <= 65536))) budget = value
         break
@@ -219,11 +278,34 @@ app.whenReady().then(async () => {
     }
     update()
   }
-  ipcMain.on('navigate', (event, action, value) => {
+  shell.ipc.on('navigate', (event, action, value) => {
     if (event.senderFrame === shell.mainFrame) command(action,value)
   })
   await win.loadFile('index.html')
-  create()
+  const prior = data.session
+  if (prior?.tabs?.length) {
+    spaces.clear()
+    for (const [key,label] of prior.spaces) spaces.set(key,label)
+    for (const tab of prior.tabs) {
+      if (safeURL(tab.url)) tab.history = {entries:[{url:tab.url,title:tab.title}],index:0}
+      tabs.push(tab)
+    }
+    ;({minutes,budget,panel,serial,nextSpace}=prior)
+    activate(tabs.find(t=>t.id===prior.active)||tabs[0])
+  } else create()
+  if (!privateMode && app.isPackaged && (process.platform !== 'linux' || process.env.APPIMAGE)) {
+    const {autoUpdater} = require('electron-updater')
+    const status = message => { updateStatus = message }
+    autoUpdater.on('error',()=>status('Update check failed'))
+    autoUpdater.on('checking-for-update',()=>status('Checking for updates…'))
+    autoUpdater.on('update-not-available',()=>status('Up to date'))
+    autoUpdater.on('update-available',()=>status('Downloading update…'))
+    autoUpdater.on('update-downloaded',()=>status('Update ready · quit to install'))
+    const check = () => autoUpdater.checkForUpdates().catch(()=>status('Update check failed'))
+    check()
+    const repeat = setInterval(check,6*3600000)
+    win.once('closed',()=>clearInterval(repeat))
+  }
   function busy(t) {
     const wc = t.view.webContents
     return t.restoring || wc.isLoading() || wc.isCurrentlyAudible() || wc.isBeingCaptured()
@@ -263,13 +345,15 @@ app.whenReady().then(async () => {
       const target = pressureTarget(candidates,ram.orbit,budget,now)
       if (target) { suspend(target); lastPressure = now }
     }
-    shell.send('memory',{...ram,cpu,sizes,loads})
+    shell.send('memory',{...ram,cpu,sizes,loads,blockedCount,updateStatus,
+      transfers:[...transfers.keys()].map(time=>data.downloads.find(x=>x.time===time)).filter(Boolean)})
   }
   sample()
   const timer = setInterval(sample,1000)
+  win.on('close',flush)
   win.on('closed', () => {
     clearInterval(timer)
     for (const t of tabs) t.view?.webContents.close()
-    app.quit()
+    if (privateMode) web.clearStorageData().catch(()=>{})
   })
-})
+}

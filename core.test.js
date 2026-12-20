@@ -35,3 +35,9 @@ test('memory pressure respects budget, grace period and protected tabs', () => {
   assert.equal(pressureTarget(list,512,512,40000),undefined)
   assert.equal(pressureTarget(list,600,0,40000),undefined)
 })
+test('tracker filter matches domain boundaries and preserves direct visits',()=>{
+  const {blocked}=require('./profile')
+  assert.equal(blocked('https://ads.doubleclick.net/','script'),true)
+  assert.equal(blocked('https://notdoubleclick.net/','image'),false)
+  assert.equal(blocked('https://doubleclick.net/','mainFrame'),false)
+})
