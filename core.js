@@ -28,3 +28,11 @@ function canSleep(t, now, delay) {
     !t.dirty && !t.error && now - t.idleSince >= delay)
 }
 module.exports.canSleep = canSleep
+
+// Recheck usage after each eviction. Prefer the oldest untouched page.
+function pressureTarget(tabs, usage, budget, now) {
+  if (!budget || usage <= budget) return
+  return tabs.filter(t => canSleep(t,now,30000))
+    .sort((a,b) => a.idleSince-b.idleSince || b.size-a.size)[0]
+}
+module.exports.pressureTarget = pressureTarget

@@ -25,3 +25,13 @@ test('only idle unprotected background tabs can sleep', () => {
     assert.equal(canSleep({...tab,[key]:true},1100,1000),false)
   }
 })
+test('memory pressure respects budget, grace period and protected tabs', () => {
+  const {pressureTarget} = require('./core')
+  const page = {url:'https://example.com',idleSince:5000,size:20}
+  const old = {...page,idleSince:1000}
+  const list = [page,old,{...old,idleSince:0,protected:true},{...old,idleSince:0,dirty:true}]
+  assert.equal(pressureTarget(list,600,512,40000),old)
+  assert.equal(pressureTarget(list,600,512,30000),undefined)
+  assert.equal(pressureTarget(list,512,512,40000),undefined)
+  assert.equal(pressureTarget(list,600,0,40000),undefined)
+})

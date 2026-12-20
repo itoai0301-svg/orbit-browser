@@ -4,7 +4,7 @@
 <title>Orbit</title>
 <link rel="stylesheet" href="style.css">
 <header>
-<nav><i></i><section id="tabs"></section><button id="new" title="New tab (Ctrl/⌘ T)">+</button></nav>
+<nav><i></i><button id="board" class="tool">Workspaces</button><section id="tabs"></section><button id="new" title="New tab (Ctrl/⌘ T)">+</button></nav>
 <section class="bar">
 <button id="back" title="Back">←</button><button id="forward" title="Forward">→</button>
 <button id="reload" title="Reload">↻</button>
@@ -25,12 +25,31 @@
 <footer>60 seconds ago <span>Now</span></footer>
 <div>System RAM <strong id="system"></strong></div>
 <progress id="meter" aria-label="System RAM used" max="1"></progress>
+<button class="tool" id="tasks">Task manager ↗</button>
 <hr>
 <h3>Memory saver</h3>
 <label>Sleep inactive tabs <select id="delay" aria-label="Sleep inactive tabs">
 <option value="0">Never</option><option value="1">After 1 min</option><option value="5">After 5 min</option><option value="10" selected>After 10 min</option><option value="30">After 30 min</option>
 </select></label>
 <label><input id="protect" type="checkbox"> Keep this tab awake</label>
+<label>RAM budget (MiB) <input id="budget" type="number" min="256" max="65536" placeholder="Off"></label>
+<p id="pressure"></p>
 <p id="status"></p>
 <p>Sleeping pages reload when opened. Keep tabs with unsaved work awake.</p>
-</aside></html>
+</aside>
+<section id="overlay" hidden>
+<section class="heading"><h2 id="heading"></h2><button id="dismiss" title="Return to tab">×</button></section>
+<section id="workspace">
+<section class="controls">
+<select id="spaces" aria-label="Workspace"></select>
+<input id="name" maxlength="32" placeholder="Workspace name" aria-label="Workspace name">
+<button id="addSpace">Create</button>
+<select id="move" aria-label="Move current tab"></select>
+<button id="less" title="Zoom out">−</button><button id="zoom" title="Reset view">100%</button><button id="more" title="Zoom in">+</button>
+<button id="note">+ Note</button>
+</section>
+<section id="canvas"><section id="world"></section></section>
+<footer>Drag the background to pan · Drag cards to arrange · Open a card to browse · Session only</footer>
+</section>
+<section id="manager"><p id="savings"></p><section id="rows"></section></section>
+</section></html>

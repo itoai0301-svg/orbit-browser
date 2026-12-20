@@ -1,4 +1,4 @@
-# Orbit 0.4
+# Orbit 0.6
 
 A multi-tab desktop browser powered by Chromium via Electron. Install Node.js 24, then run these commands from the project directory.
 
@@ -24,3 +24,13 @@ Run `npm test` for unit tests and `npx electron smoke.cjs` for a localhost navig
 With GitHub CLI authenticated and permission to create repositories, run from a committed Git checkout:
 
     gh repo create orbit-browser --private --source=. --remote=origin --push
+
+## RAM budget and task manager
+
+Enter 256–65536 MiB under Performance and press Enter. Clear the field to disable the budget (default). When over budget, Orbit suspends the oldest eligible background tab after at least 30 seconds of inactivity, then waits five seconds before another budget suspension. This soft target operates independently of the idle timer. Protected or active tabs can keep usage above the target.
+
+Open Task manager to view renderer RAM and CPU across workspaces. Click a title to switch, Pin to keep awake, or Sleep to release an eligible background tab immediately. Estimated savings sum the last working sets of currently sleeping tabs. Actual reclaimed RAM varies with shared memory.
+
+## Spatial browsing
+
+Open Workspaces to arrange tab cards and notes. Drag the background to pan, use + and − to zoom, and click the percentage to reset the view. Open a card to browse. Enter a name and click Create for a separate tab group, or use Move tab to transfer the selected tab. Escape returns to browsing. Workspaces share site data and cookies. Layouts, notes, tabs and memory preferences last only until exit.

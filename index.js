@@ -1,7 +1,7 @@
 const { app, BrowserWindow, WebContentsView, ipcMain, session } = require('electron')
 const path = require('node:path')
 const os = require('node:os')
-const { destination, safeURL, memory, canSleep } = require('./core')
+const { destination, safeURL, memory, canSleep, pressureTarget } = require('./core')
 
 app.enableSandbox()
 app.whenReady().then(async () => {
@@ -20,7 +20,17 @@ app.whenReady().then(async () => {
 
   const tabs = []
   let active, serial = 0, panel = true
-  let minutes = 10
+  let minutes = 10, budget = 0, overlay = '', lastPressure = -Infinity
+  const spaces = new Map([[1,'Personal']])
+  let space = 1, nextSpace = 1
+  const localTabs = () => tabs.filter(t => t.space === space)
+  function show(mode) {
+    overlay = mode
+    active.view?.setVisible(!mode && !active.error)
+    if (mode) shell.focus()
+    else if (!active.error) active.view?.webContents.focus()
+    update()
+  }
   function layout() {
     const [width, height] = win.getContentSize()
     active?.view?.setBounds({ x: 0, y: 104, width: width - (panel ? 288 : 0), height: height - 104 })
@@ -30,8 +40,9 @@ app.whenReady().then(async () => {
     if (!active || win.isDestroyed()) return
     const h = active.view?.webContents.navigationHistory
     shell.send('state', {
-      tabs: tabs.map(({id,title,url,history,protected: pinned,dirty}) =>
-        ({id,title,url,sleeping:!!history,pinned,dirty})),
+      space, spaces:[...spaces], overlay, budget,
+      tabs: tabs.map(({id,title,url,history,protected: pinned,dirty,space,saved}) =>
+        ({id,title,url,sleeping:!!history,pinned,dirty,space,saved})),
       id: active.id, url: active.url, error: active.error, panel, minutes,
       back: !active.restoring && h?.canGoBack(), forward: !active.restoring && h?.canGoForward()
     })
@@ -73,7 +84,7 @@ app.whenReady().then(async () => {
       t.error = ''
       t.url = wc.getURL()
       t.title = new URL(t.url).hostname
-      view.setVisible(active === t)
+      view.setVisible(active === t && !overlay)
       update()
     })
     wc.on('did-navigate-in-page', (_,url,main) => {
@@ -108,12 +119,20 @@ app.whenReady().then(async () => {
       active.view?.setVisible(false)
     }
     active = t
+    space = t.space
+    overlay = ''
+    t.saved = 0
     if (t.history) {
       const history = t.history
       t.history = null
       t.restoring = true
-      attach(t).navigationHistory.restore(history).catch(() => {
-        if (t.view && !t.error) t.view.webContents.loadURL(t.url).catch(() => {})
+      const restored = attach(t)
+      const original = t.url
+      restored.navigationHistory.restore(history).catch(error => {
+        if (win.isDestroyed() || restored.isDestroyed() || t.view?.webContents !== restored) return
+        if (!t.error && t.url === original && error.code !== 'ERR_ABORTED') {
+          return restored.loadURL(original).catch(() => {})
+        }
       }).finally(() => { t.restoring = false; update() })
     }
     layout()
@@ -123,7 +142,7 @@ app.whenReady().then(async () => {
     update()
   }
   function create(url) {
-    const t = {id:++serial, url:'', title:'New tab'}
+    const t = {space,id:++serial, url:'', title:'New tab'}
     tabs.push(t)
     activate(t)
     if (url) command('go',url)
@@ -133,17 +152,49 @@ app.whenReady().then(async () => {
     const t = tabs.find(item => item.id === value)
     const wc = active.view?.webContents
     const h = wc?.navigationHistory
+    if (overlay && ['go','back','forward','reload'].includes(action)) show('')
     switch (action) {
+      case 'show': return show(['board','tasks'].includes(value) && overlay !== value ? value : '')
+      case 'budget':
+        if (Number.isInteger(value) && (value === 0 || (value >= 256 && value <= 65536))) budget = value
+        break
+      case 'sleep': if (t) suspend(t); break
+      case 'pin': if (t) t.protected = !t.protected; break
+      case 'addSpace':
+        if (!value.trim()) return
+        space = ++nextSpace
+        spaces.set(space,value.trim().slice(0,32))
+        create()
+        return show('board')
+      case 'space': {
+        if (!spaces.has(value)) return
+        const mode = overlay
+        space = value
+        activate(localTabs().sort((a,b)=>(b.idleSince||0)-(a.idleSince||0))[0])
+        return show(mode)
+      }
+      case 'move': {
+        if (!spaces.has(value) || value === space) return
+        active.space = value
+        if (localTabs().length) activate(localTabs()[0])
+        else create()
+        return show('board')
+      }
       case 'new': return create()
       case 'switch': if (t) activate(t); return
-      case 'cycle': return activate(tabs[(tabs.indexOf(active)+1)%tabs.length])
+      case 'cycle': return activate(localTabs()[(localTabs().indexOf(active)+1)%localTabs().length])
       case 'close': {
         if (!t) return
+        const mode = overlay
         const i = tabs.indexOf(t)
         tabs.splice(i,1)
         release(t)
-        if (!tabs.length) return create()
-        if (t === active) activate(tabs[i] || tabs[i-1])
+        if (!tabs.some(x => x.space === t.space) && t !== active) spaces.delete(t.space)
+        if (t === active) {
+          if (localTabs().length) activate(localTabs()[0])
+          else create()
+          return show(mode)
+        }
         break
       }
       case 'select': shell.focus(); shell.send('select'); return
@@ -173,28 +224,46 @@ app.whenReady().then(async () => {
   })
   await win.loadFile('index.html')
   create()
+  function busy(t) {
+    const wc = t.view.webContents
+    return t.restoring || wc.isLoading() || wc.isCurrentlyAudible() || wc.isBeingCaptured()
+  }
+  function suspend(t) {
+    if (!t.view || t === active || busy(t) || t.protected || t.dirty || t.error) return
+    const h = t.view.webContents.navigationHistory
+    if (h.getActiveIndex() < 0) return
+    t.history = {entries:h.getAllEntries(),index:h.getActiveIndex()}
+    t.saved = t.size || 0
+    release(t)
+    update()
+  }
   function sample() {
     const metrics = app.getAppMetrics()
     const ram = memory(metrics,os.totalmem(),os.freemem())
     const cpu = metrics.reduce((n,p) => n + p.cpu.percentCPUUsage,0)
-    const sizes = {}
+    const sizes = {}, loads = {}, candidates = []
+    const now = Date.now()
+    let expired = false
     for (const t of tabs) {
       const wc = t.view?.webContents
       if (!wc) continue
-      const busy = t.restoring || wc.isLoading() || wc.isCurrentlyAudible() || wc.isBeingCaptured()
-      if (busy) t.idleSince = Date.now()
-      if (canSleep({...t,active:t===active,busy}, Date.now(),minutes*60000)) {
-        const h = wc.navigationHistory
-        if (h.getActiveIndex() < 0) continue
-        t.history = {entries:h.getAllEntries(),index:h.getActiveIndex()}
-        release(t)
-        update()
-        continue
+      const proc = metrics.find(p => p.pid === wc.getOSProcessId())
+      if (proc) {
+        sizes[t.id] = t.size = Math.round(proc.memory.workingSetSize/1024)
+        loads[t.id] = proc.cpu.percentCPUUsage
       }
-      const processInfo = metrics.find(p => p.pid === wc.getOSProcessId())
-      if (processInfo) sizes[t.id] = Math.round(processInfo.memory.workingSetSize/1024)
+      if (busy(t)) { t.idleSince = now; continue }
+      if (active === t) continue
+      if (canSleep(t,now,minutes*60000)) {
+        suspend(t)
+        expired = true
+      } else candidates.push(t)
     }
-    shell.send('memory',{...ram,cpu,sizes})
+    if (!expired && now-lastPressure >= 5000) {
+      const target = pressureTarget(candidates,ram.orbit,budget,now)
+      if (target) { suspend(target); lastPressure = now }
+    }
+    shell.send('memory',{...ram,cpu,sizes,loads})
   }
   sample()
   const timer = setInterval(sample,1000)
